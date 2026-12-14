@@ -44,7 +44,8 @@ class AttachmentController extends BaseController
             ),
             new OA\Parameter(
                 name: 'uid',
-                description: 'Download token (subscriber email or word "forwarded")',
+                description: 'Signed download token from the attachment link in the campaign email. '
+                    . 'It is only valid for the attachment it was issued for.',
                 in: 'query',
                 required: true,
                 schema: new OA\Schema(type: 'string')
