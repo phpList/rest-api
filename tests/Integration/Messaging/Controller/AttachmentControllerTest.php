@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PhpList\RestBundle\Tests\Integration\Messaging\Controller;
 
 use PhpList\Core\Domain\Messaging\Model\Attachment;
+use PhpList\Core\Domain\Messaging\Service\AttachmentDownloadTokenService;
 use PhpList\RestBundle\Messaging\Controller\AttachmentController;
 use PhpList\RestBundle\Tests\Integration\Common\AbstractTestController;
 use PhpList\RestBundle\Tests\Integration\Messaging\Fixtures\AttachmentFixture;
@@ -33,6 +34,45 @@ class AttachmentControllerTest extends AbstractTestController
         parent::tearDown();
     }
 
+    private function token(int $attachmentId, string $scope = Attachment::FORWARD): string
+    {
+        /** @var AttachmentDownloadTokenService $tokens */
+        $tokens = self::getContainer()->get(AttachmentDownloadTokenService::class);
+
+        return $tokens->create($attachmentId, $scope);
+    }
+
+    public function testDownloadRejectsBareForwardLiteralAndEmailAddress(): void
+    {
+        $this->loadFixtures([AttachmentFixture::class]);
+        file_put_contents($this->repoPath . DIRECTORY_SEPARATOR . AttachmentFixture::FILENAME, 'secret');
+
+        foreach ([Attachment::FORWARD, 'does-not-exist@example.com'] as $uid) {
+            self::getClient()->request(
+                'GET',
+                sprintf('/api/v2/attachments/download/%d?uid=%s', AttachmentFixture::ATTACHMENT_ID, urlencode($uid))
+            );
+            $this->assertHttpNotFound();
+        }
+    }
+
+    public function testDownloadRejectsTokenIssuedForAnotherAttachment(): void
+    {
+        $this->loadFixtures([AttachmentFixture::class]);
+        file_put_contents($this->repoPath . DIRECTORY_SEPARATOR . AttachmentFixture::FILENAME, 'secret');
+
+        self::getClient()->request(
+            'GET',
+            sprintf(
+                '/api/v2/attachments/download/%d?uid=%s',
+                AttachmentFixture::ATTACHMENT_ID,
+                urlencode($this->token(AttachmentFixture::ATTACHMENT_ID + 1))
+            )
+        );
+
+        $this->assertHttpNotFound();
+    }
+
     public function testControllerIsAvailableViaContainer(): void
     {
         self::assertInstanceOf(
@@ -55,7 +95,7 @@ class AttachmentControllerTest extends AbstractTestController
             sprintf(
                 '/api/v2/attachments/download/%d?uid=%s',
                 AttachmentFixture::ATTACHMENT_ID,
-                Attachment::FORWARD
+                urlencode($this->token(AttachmentFixture::ATTACHMENT_ID))
             )
         );
 
@@ -80,7 +120,7 @@ class AttachmentControllerTest extends AbstractTestController
 
     public function testDownloadReturnsNotFoundWhenAttachmentEntityMissing(): void
     {
-        self::getClient()->request('GET', '/api/v2/attachments/download/999999?uid=' . Attachment::FORWARD);
+        self::getClient()->request('GET', '/api/v2/attachments/download/999999?uid=' . urlencode($this->token(999999)));
         $this->assertHttpNotFound();
     }
 
@@ -94,7 +134,7 @@ class AttachmentControllerTest extends AbstractTestController
             sprintf(
                 '/api/v2/attachments/download/%d?uid=%s',
                 AttachmentFixture::ATTACHMENT_ID,
-                'does-not-exist@example.com'
+                urlencode('does-not-exist@example.com')
             )
         );
 
@@ -116,7 +156,7 @@ class AttachmentControllerTest extends AbstractTestController
             sprintf(
                 '/api/v2/attachments/download/%d?uid=%s',
                 AttachmentFixture::ATTACHMENT_ID,
-                Attachment::FORWARD
+                urlencode($this->token(AttachmentFixture::ATTACHMENT_ID))
             )
         );
 
